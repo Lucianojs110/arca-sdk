@@ -6,6 +6,7 @@ namespace Webso\Arca\Billing;
 
 use Webso\Arca\Auth\TicketManager;
 use Webso\Arca\Configuration\ArcaConfig;
+use Webso\Arca\Exceptions\WebServiceException;
 use Webso\Arca\Transport\SoapClientFactory;
 
 final class WsfeClient
@@ -18,6 +19,10 @@ final class WsfeClient
 
     private readonly VoucherAuthorization $authorization;
 
+    private readonly ArcaConfig $config;
+
+    private ?VoucherQr $qr = null;
+
     // ==========================================
     // CONSTRUCTOR
     // ==========================================
@@ -27,6 +32,8 @@ final class WsfeClient
         TicketManager $ticketManager,
         ?SoapClientFactory $soapFactory = null,
     ) {
+        $this->config = $config;
+
         $this->connection = new WsfeConnection(
             config: $config,
             ticketManager: $ticketManager,
@@ -65,6 +72,13 @@ final class WsfeClient
         return $this->authorization;
     }
 
+    public function qr(): VoucherQr
+    {
+        return $this->qr ??= new VoucherQr(
+            cuit: $this->config->cuit,
+        );
+    }
+
     // ==========================================
     // ESTADO DE LOS SERVIDORES
     // FEDummy
@@ -74,12 +88,41 @@ final class WsfeClient
     {
         $result = $this->connection->call('FEDummy');
 
+        $fields = [
+            'AppServer',
+            'DbServer',
+            'AuthServer',
+        ];
+
+        foreach ($fields as $field) {
+            if (
+                !isset($result->{$field})
+                || !is_string($result->{$field})
+                || trim($result->{$field}) === ''
+            ) {
+                throw new WebServiceException(
+                    message: "ARCA no devolvió un estado válido "
+                        . "para {$field}.",
+                    service: 'wsfe',
+                    operation: 'FEDummy',
+                    errors: $this->connection->errors($result),
+                    events: $this->connection->events($result),
+                );
+            }
+        }
+
         return [
-            'app_server' => (string) ($result->AppServer ?? ''),
-            'db_server' => (string) ($result->DbServer ?? ''),
-            'auth_server' => (string) ($result->AuthServer ?? ''),
+            'app_server' => $result->AppServer,
+
+            'db_server' => $result->DbServer,
+
+            'auth_server' => $result->AuthServer,
         ];
     }
+
+    // ==========================================
+    // COMPROBAR DISPONIBILIDAD
+    // ==========================================
 
     public function isAvailable(): bool
     {
@@ -169,6 +212,7 @@ final class WsfeClient
     public function getReceiverVatConditions(
         ?string $voucherClass = null,
     ): array {
+
         return $this->parameters->getReceiverVatConditions(
             $voucherClass,
         );
@@ -181,6 +225,7 @@ final class WsfeClient
     public function getCurrencyQuotation(
         string $currencyId,
     ): array {
+
         return $this->parameters->getCurrencyQuotation(
             $currencyId,
         );
@@ -203,6 +248,7 @@ final class WsfeClient
         int $pointOfSale,
         int $voucherType,
     ): int {
+
         return $this->query->getLastVoucher(
             $pointOfSale,
             $voucherType,
@@ -217,6 +263,7 @@ final class WsfeClient
         int $pointOfSale,
         int $voucherType,
     ): int {
+
         return $this->query->getNextVoucherNumber(
             $pointOfSale,
             $voucherType,
@@ -232,6 +279,7 @@ final class WsfeClient
         int $voucherType,
         int $voucherNumber,
     ): ?array {
+
         return $this->query->getVoucher(
             $pointOfSale,
             $voucherType,
@@ -248,6 +296,7 @@ final class WsfeClient
         int $voucherType,
         int $voucherNumber,
     ): bool {
+
         return $this->query->voucherExists(
             $pointOfSale,
             $voucherType,
@@ -264,6 +313,50 @@ final class WsfeClient
     {
         return $this->authorization->createVoucher(
             $data,
+        );
+    }
+
+    // ==========================================
+    // DATOS DEL QR FISCAL
+    // ==========================================
+
+    public function getQrData(array $voucher): array
+    {
+        return $this->qr()->getData(
+            $voucher,
+        );
+    }
+
+    // ==========================================
+    // JSON DEL QR FISCAL
+    // ==========================================
+
+    public function getQrJson(array $voucher): string
+    {
+        return $this->qr()->getJson(
+            $voucher,
+        );
+    }
+
+    // ==========================================
+    // BASE64 DEL QR FISCAL
+    // ==========================================
+
+    public function getQrBase64(array $voucher): string
+    {
+        return $this->qr()->getBase64(
+            $voucher,
+        );
+    }
+
+    // ==========================================
+    // URL DEL QR FISCAL
+    // ==========================================
+
+    public function getQrUrl(array $voucher): string
+    {
+        return $this->qr()->getUrl(
+            $voucher,
         );
     }
 

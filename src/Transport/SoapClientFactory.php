@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Webso\Arca\Transport;
 
-use InvalidArgumentException;
 use SoapClient;
+use SoapFault;
+use Webso\Arca\Exceptions\ConnectionException;
+use Webso\Arca\Exceptions\ValidationException;
 
 final readonly class SoapClientFactory
 {
@@ -14,8 +16,9 @@ final readonly class SoapClientFactory
         private bool $cacheWsdl = true,
     ) {
         if ($this->connectionTimeout < 1) {
-            throw new InvalidArgumentException(
-                'El tiempo de conexión debe ser mayor a cero.'
+            throw new ValidationException(
+                'El tiempo de conexión debe ser mayor a cero.',
+                ValidationException::INVALID_CONFIGURATION,
             );
         }
     }
@@ -29,6 +32,8 @@ final readonly class SoapClientFactory
         string $endpoint,
     ): SoapClient {
 
+        $this->validateEndpoint($wsdl);
+
         $this->validateEndpoint($endpoint);
 
         $context = stream_context_create([
@@ -39,33 +44,62 @@ final readonly class SoapClientFactory
             ],
         ]);
 
-        return new SoapClient(
-            $wsdl,
-            [
-                'location' => $endpoint,
+        try {
+            return new SoapClient(
+                $wsdl,
+                [
+                    'location' => $endpoint,
 
-                'soap_version' => SOAP_1_1,
+                    'soap_version' => SOAP_1_1,
 
-                'encoding' => 'UTF-8',
+                    'encoding' => 'UTF-8',
 
-                'exceptions' => true,
+                    'exceptions' => true,
 
-                'trace' => false,
+                    'trace' => false,
 
-                'connection_timeout' =>
-                $this->connectionTimeout,
+                    'connection_timeout' =>
+                    $this->connectionTimeout,
 
-                'cache_wsdl' => $this->cacheWsdl
-                    ? WSDL_CACHE_BOTH
-                    : WSDL_CACHE_NONE,
+                    'cache_wsdl' => $this->cacheWsdl
+                        ? WSDL_CACHE_BOTH
+                        : WSDL_CACHE_NONE,
 
-                'features' => SOAP_SINGLE_ELEMENT_ARRAYS,
+                    'features' => SOAP_SINGLE_ELEMENT_ARRAYS,
 
-                'stream_context' => $context,
+                    'stream_context' => $context,
 
-                'user_agent' => 'Webso ARCA SDK',
-            ]
-        );
+                    'user_agent' => 'Webso ARCA SDK',
+                ]
+            );
+        } catch (SoapFault $exception) {
+
+            $faultCode = (string) (
+                $exception->faultcode ?? 'unknown'
+            );
+
+            if (strtolower($faultCode) === 'wsdl') {
+                throw new ConnectionException(
+                    sprintf(
+                        'No se pudo cargar el WSDL del servicio web. '
+                            . 'Código SOAP: %s.',
+                        $faultCode,
+                    ),
+                    ConnectionException::WSDL_LOAD_FAILED,
+                    $exception,
+                );
+            }
+
+            throw new ConnectionException(
+                sprintf(
+                    'No se pudo inicializar el cliente SOAP. '
+                        . 'Código SOAP: %s.',
+                    $faultCode,
+                ),
+                ConnectionException::SOAP_CLIENT_FAILED,
+                $exception,
+            );
+        }
     }
 
     // ==========================================
@@ -80,8 +114,9 @@ final readonly class SoapClientFactory
             !filter_var($endpoint, FILTER_VALIDATE_URL)
             || parse_url($endpoint, PHP_URL_SCHEME) !== 'https'
         ) {
-            throw new InvalidArgumentException(
-                'El servicio web debe utilizar una dirección HTTPS válida.'
+            throw new ValidationException(
+                'El servicio web debe utilizar una dirección HTTPS válida.',
+                ValidationException::INVALID_CONFIGURATION,
             );
         }
     }

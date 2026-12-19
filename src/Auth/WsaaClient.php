@@ -7,10 +7,11 @@ namespace Webso\Arca\Auth;
 use DateTimeImmutable;
 use DOMDocument;
 use DOMXPath;
-use RuntimeException;
 use SoapFault;
 use Webso\Arca\Configuration\ArcaConfig;
 use Webso\Arca\Configuration\ServiceEndpoints;
+use Webso\Arca\Exceptions\AuthenticationException;
+use Webso\Arca\Exceptions\ConnectionException;
 use Webso\Arca\Transport\SoapClientFactory;
 
 final readonly class WsaaClient
@@ -49,12 +50,28 @@ final readonly class WsaaClient
 
         $cms = $this->cmsSigner->sign($xml);
 
+        // ==========================================
+        // CREAR CLIENTE SOAP
+        // ==========================================
+
         try {
             $client = $this->soapFactory->create(
                 $this->endpoints->wsaaWsdl(),
                 $this->endpoints->wsaa(),
             );
+        } catch (SoapFault $exception) {
+            throw new ConnectionException(
+                'No se pudo establecer la conexión con WSAA.',
+                ConnectionException::SOAP_CLIENT_FAILED,
+                $exception,
+            );
+        }
 
+        // ==========================================
+        // SOLICITAR TICKET DE ACCESO
+        // ==========================================
+
+        try {
             $response = $client->__soapCall(
                 'loginCms',
                 [
@@ -64,13 +81,12 @@ final readonly class WsaaClient
                 ],
             );
         } catch (SoapFault $exception) {
-            throw new RuntimeException(
-                sprintf(
-                    'Error de autenticación WSAA. Código: %s.',
-                    $exception->faultcode ?? 'unknown',
-                ),
-            );
+            $this->handleSoapFault($exception);
         }
+
+        // ==========================================
+        // VALIDAR RESPUESTA
+        // ==========================================
 
         if (
             !is_object($response)
@@ -78,13 +94,89 @@ final readonly class WsaaClient
             || !is_string($response->loginCmsReturn)
             || trim($response->loginCmsReturn) === ''
         ) {
-            throw new RuntimeException(
-                'WSAA devolvió una respuesta inválida o vacía.'
+            throw new AuthenticationException(
+                'WSAA devolvió una respuesta inválida o vacía.',
+                AuthenticationException::INVALID_RESPONSE,
             );
         }
 
         return $this->parseResponse(
             $response->loginCmsReturn
+        );
+    }
+
+    // ==========================================
+    // PROCESAR ERRORES SOAP
+    // ==========================================
+
+    private function handleSoapFault(
+        SoapFault $exception
+    ): never {
+
+        $faultCode = (string) (
+            $exception->faultcode ?? 'unknown'
+        );
+
+        $normalizedCode = strtolower($faultCode);
+
+        $faultMessage = $exception->getMessage();
+
+        // ==========================================
+        // ERRORES DE CONEXIÓN
+        // ==========================================
+
+        if (
+            in_array(
+                $normalizedCode,
+                ['http', 'wsdl'],
+                true,
+            )
+        ) {
+            throw new ConnectionException(
+                sprintf(
+                    'Error de comunicación con WSAA. Código: %s.',
+                    $faultCode,
+                ),
+                ConnectionException::REQUEST_FAILED,
+                $exception,
+            );
+        }
+
+        // ==========================================
+        // SERVICIO NO AUTORIZADO
+        // ==========================================
+
+        if (
+            str_contains(
+                $normalizedCode,
+                'coe.notauthorized'
+            )
+        ) {
+            throw new AuthenticationException(
+                sprintf(
+                    'El certificado no está autorizado '
+                        . 'para acceder al servicio solicitado. '
+                        . 'Código WSAA: %s. %s',
+                    $faultCode,
+                    $faultMessage,
+                ),
+                AuthenticationException::SERVICE_NOT_AUTHORIZED,
+                $exception,
+            );
+        }
+
+        // ==========================================
+        // ERROR GENERAL DE AUTENTICACIÓN
+        // ==========================================
+
+        throw new AuthenticationException(
+            sprintf(
+                'Error de autenticación WSAA. Código: %s. %s',
+                $faultCode,
+                $faultMessage,
+            ),
+            AuthenticationException::LOGIN_FAILED,
+            $exception,
         );
     }
 
@@ -96,6 +188,7 @@ final readonly class WsaaClient
         #[\SensitiveParameter]
         string $xml,
     ): AccessTicket {
+
         $previous = libxml_use_internal_errors(true);
 
         try {
@@ -106,14 +199,16 @@ final readonly class WsaaClient
             $document->validateOnParse = false;
 
             if (!$document->loadXML($xml, LIBXML_NONET)) {
-                throw new RuntimeException(
-                    'No se pudo interpretar el XML devuelto por WSAA.'
+                throw new AuthenticationException(
+                    'No se pudo interpretar el XML devuelto por WSAA.',
+                    AuthenticationException::INVALID_RESPONSE,
                 );
             }
 
             if ($document->doctype !== null) {
-                throw new RuntimeException(
-                    'La respuesta WSAA contiene una declaración DTD no permitida.'
+                throw new AuthenticationException(
+                    'La respuesta WSAA contiene una declaración DTD no permitida.',
+                    AuthenticationException::INVALID_RESPONSE,
                 );
             }
 
@@ -123,8 +218,9 @@ final readonly class WsaaClient
                 $root === null
                 || $root->nodeName !== 'loginTicketResponse'
             ) {
-                throw new RuntimeException(
-                    'La respuesta WSAA no contiene un ticket de acceso válido.'
+                throw new AuthenticationException(
+                    'La respuesta WSAA no contiene un ticket de acceso válido.',
+                    AuthenticationException::INVALID_ACCESS_TICKET,
                 );
             }
 
@@ -154,17 +250,44 @@ final readonly class WsaaClient
                 'expirationTime',
             );
 
+            $generationDate = $this->parseDate(
+                $generationTime,
+                'generationTime',
+            );
+
+            $expirationDate = $this->parseDate(
+                $expirationTime,
+                'expirationTime',
+            );
+
+            // ==========================================
+            // VALIDAR FECHAS DEL TICKET
+            // ==========================================
+
+            if ($expirationDate <= $generationDate) {
+                throw new AuthenticationException(
+                    'La fecha de expiración del ticket WSAA '
+                        . 'debe ser posterior a su generación.',
+                    AuthenticationException::INVALID_ACCESS_TICKET,
+                );
+            }
+
+            if ($expirationDate <= new DateTimeImmutable('now')) {
+                throw new AuthenticationException(
+                    'WSAA devolvió un ticket de acceso vencido.',
+                    AuthenticationException::EXPIRED_ACCESS_TICKET,
+                );
+            }
+
+            // ==========================================
+            // CREAR TICKET DE ACCESO
+            // ==========================================
+
             return new AccessTicket(
                 token: $token,
                 sign: $sign,
-                generationTime: $this->parseDate(
-                    $generationTime,
-                    'generationTime',
-                ),
-                expirationTime: $this->parseDate(
-                    $expirationTime,
-                    'expirationTime',
-                ),
+                generationTime: $generationDate,
+                expirationTime: $expirationDate,
             );
         } finally {
             libxml_clear_errors();
@@ -183,14 +306,16 @@ final readonly class WsaaClient
         string $expression,
         string $field,
     ): string {
+
         $nodes = $xpath->query($expression);
 
         if ($nodes === false || $nodes->length !== 1) {
-            throw new RuntimeException(
+            throw new AuthenticationException(
                 sprintf(
                     'La respuesta WSAA no contiene un campo %s válido.',
                     $field,
                 ),
+                AuthenticationException::INVALID_ACCESS_TICKET,
             );
         }
 
@@ -199,11 +324,12 @@ final readonly class WsaaClient
         );
 
         if ($value === '') {
-            throw new RuntimeException(
+            throw new AuthenticationException(
                 sprintf(
                     'El campo %s de la respuesta WSAA está vacío.',
                     $field,
                 ),
+                AuthenticationException::INVALID_ACCESS_TICKET,
             );
         }
 
@@ -218,6 +344,7 @@ final readonly class WsaaClient
         string $value,
         string $field,
     ): DateTimeImmutable {
+
         if (
             !preg_match(
                 '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}'
@@ -225,37 +352,46 @@ final readonly class WsaaClient
                 $value,
             )
         ) {
-            throw new RuntimeException(
+            throw new AuthenticationException(
                 sprintf(
                     'El campo %s contiene una fecha inválida.',
                     $field,
                 ),
+                AuthenticationException::INVALID_ACCESS_TICKET,
             );
         }
 
         try {
             $date = new DateTimeImmutable($value);
-
-            $errors = DateTimeImmutable::getLastErrors();
-
-            if (
-                $errors !== false
-                && (
-                    $errors['warning_count'] > 0
-                    || $errors['error_count'] > 0
-                )
-            ) {
-                throw new RuntimeException();
-            }
-
-            return $date;
-        } catch (\Exception) {
-            throw new RuntimeException(
+        } catch (\Exception $exception) {
+            throw new AuthenticationException(
                 sprintf(
                     'No se pudo interpretar la fecha %s del ticket WSAA.',
                     $field,
                 ),
+                AuthenticationException::INVALID_ACCESS_TICKET,
+                $exception,
             );
         }
+
+        $errors = DateTimeImmutable::getLastErrors();
+
+        if (
+            $errors !== false
+            && (
+                $errors['warning_count'] > 0
+                || $errors['error_count'] > 0
+            )
+        ) {
+            throw new AuthenticationException(
+                sprintf(
+                    'El campo %s contiene una fecha inválida.',
+                    $field,
+                ),
+                AuthenticationException::INVALID_ACCESS_TICKET,
+            );
+        }
+
+        return $date;
     }
 }

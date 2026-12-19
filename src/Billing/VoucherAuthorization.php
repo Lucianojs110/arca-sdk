@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace Webso\Arca\Billing;
 
-use InvalidArgumentException;
-use RuntimeException;
+use Webso\Arca\Exceptions\ConnectionException;
+use Webso\Arca\Exceptions\ValidationException;
+use Webso\Arca\Exceptions\WebServiceException;
 
 final readonly class VoucherAuthorization
 {
@@ -55,20 +56,35 @@ final readonly class VoucherAuthorization
             ],
         );
 
-        return $this->parseResponse($result);
+        try {
+            return $this->parseResponse(
+                $result,
+                $data,
+            );
+        } catch (WebServiceException $exception) {
+            throw new ConnectionException(
+                'No se pudo interpretar la respuesta de autorización. '
+                    . 'Debe consultar el comprobante antes de reenviarlo.',
+                ConnectionException::UNCERTAIN_RESULT,
+                $exception,
+            );
+        }
     }
 
     // ==========================================
     // PROCESAR RESPUESTA DE AUTORIZACIÓN
     // ==========================================
 
-    private function parseResponse(object $result): array
-    {
+    private function parseResponse(
+        object $result,
+        array $request,
+    ): array {
+
         if (
             !isset($result->FeCabResp)
             || !is_object($result->FeCabResp)
         ) {
-            throw new RuntimeException(
+            $this->uncertainResult(
                 'ARCA no devolvió la cabecera de autorización.'
             );
         }
@@ -82,7 +98,7 @@ final readonly class VoucherAuthorization
         );
 
         if (count($details) !== 1) {
-            throw new RuntimeException(
+            $this->uncertainResult(
                 'ARCA no devolvió el detalle esperado.'
             );
         }
@@ -94,15 +110,38 @@ final readonly class VoucherAuthorization
         if (
             !is_array($detail)
             || !isset($detail['Resultado'])
+            || !in_array(
+                $detail['Resultado'],
+                ['A', 'R'],
+                true,
+            )
         ) {
-            throw new RuntimeException(
+            $this->uncertainResult(
                 'Respuesta de autorización inválida.'
             );
         }
 
+        // ==========================================
+        // VERIFICAR IDENTIDAD DEL COMPROBANTE
+        // ==========================================
+
+        $this->validateResponseIdentity(
+            $header,
+            $detail,
+            $request,
+        );
+
+        // ==========================================
+        // OBTENER OBSERVACIONES
+        // ==========================================
+
         $observations = $this->connection->normalizeList(
             $details[0]->Observaciones->Obs ?? null
         );
+
+        // ==========================================
+        // RESULTADO DE AUTORIZACIÓN
+        // ==========================================
 
         $approved = $detail['Resultado'] === 'A';
 
@@ -112,38 +151,200 @@ final readonly class VoucherAuthorization
             $detail['CAEFchVto'] ?? ''
         );
 
+        // ==========================================
+        // VALIDAR CAE Y VENCIMIENTO
+        // ==========================================
+
         if (
             $approved
             && (
-                !preg_match('/^\d{14}$/D', $cae)
-                || !preg_match('/^\d{8}$/D', $expiration)
+                !preg_match('/\A[0-9]{14}\z/', $cae)
+                || !$this->isValidDate($expiration)
             )
         ) {
-            throw new RuntimeException(
+            $this->uncertainResult(
                 'ARCA informó una autorización sin CAE '
-                    . 'o vencimiento válido. Consulte el comprobante.'
+                    . 'o vencimiento válido.'
             );
         }
 
+        if (!$approved && $cae !== '') {
+            $this->uncertainResult(
+                'ARCA devolvió un comprobante rechazado '
+                    . 'con un código de autorización.'
+            );
+        }
+
+        // ==========================================
+        // DEVOLVER RESULTADO
+        // ==========================================
+
         return [
             'approved' => $approved,
+
             'result' => $detail['Resultado'],
-            'cae' => $cae !== '' ? $cae : null,
-            'cae_expiration' => $expiration !== ''
+
+            'cae' => $approved
+                ? $cae
+                : null,
+
+            'cae_expiration' => $approved
                 ? $expiration
                 : null,
-            'point_of_sale' => (int) ($header['PtoVta'] ?? 0),
-            'voucher_type' => (int) ($header['CbteTipo'] ?? 0),
-            'voucher_number' => (int) ($detail['CbteDesde'] ?? 0),
+
+            'point_of_sale' => (int) $header['PtoVta'],
+
+            'voucher_type' => (int) $header['CbteTipo'],
+
+            'voucher_number' => (int) $detail['CbteDesde'],
+
             'voucher_date' => $detail['CbteFch'] ?? null,
+
             'reprocess' => $header['Reproceso'] ?? null,
+
             'observations' => $this->connection->toArray(
                 $observations
             ),
+
             'events' => $this->connection->events($result),
+
             'header' => $header,
+
             'detail' => $detail,
         ];
+    }
+
+    // ==========================================
+    // VALIDAR IDENTIDAD DE LA RESPUESTA
+    // ==========================================
+
+    private function validateResponseIdentity(
+        array $header,
+        array $detail,
+        array $request,
+    ): void {
+
+        $headerFields = [
+            'PtoVta',
+            'CbteTipo',
+        ];
+
+        foreach ($headerFields as $field) {
+            if (
+                !isset($header[$field])
+                || !$this->sameInteger(
+                    $header[$field],
+                    $request[$field],
+                )
+            ) {
+                $this->uncertainResult(
+                    "El campo {$field} de la respuesta "
+                        . 'no coincide con la solicitud.'
+                );
+            }
+        }
+
+        $detailFields = [
+            'CbteDesde',
+            'CbteHasta',
+            'Concepto',
+            'DocTipo',
+            'DocNro',
+        ];
+
+        foreach ($detailFields as $field) {
+            if (
+                !isset($detail[$field])
+                || !$this->sameInteger(
+                    $detail[$field],
+                    $request[$field],
+                )
+            ) {
+                $this->uncertainResult(
+                    "El campo {$field} de la respuesta "
+                        . 'no coincide con la solicitud.'
+                );
+            }
+        }
+
+        if (
+            !isset($header['CantReg'])
+            || !$this->sameInteger(
+                $header['CantReg'],
+                1,
+            )
+        ) {
+            $this->uncertainResult(
+                'La cantidad de comprobantes devuelta '
+                    . 'por ARCA no es válida.'
+            );
+        }
+
+        if (
+            !isset($header['Resultado'])
+            || $header['Resultado'] !== $detail['Resultado']
+        ) {
+            $this->uncertainResult(
+                'El resultado de la cabecera no coincide '
+                    . 'con el resultado del comprobante.'
+            );
+        }
+
+        if (
+            $detail['Resultado'] === 'A'
+            && (
+                !isset($detail['CbteFch'])
+                || (string) $detail['CbteFch']
+                !== (string) $request['CbteFch']
+            )
+        ) {
+            $this->uncertainResult(
+                'La fecha del comprobante autorizado '
+                    . 'no coincide con la solicitud.'
+            );
+        }
+    }
+
+    // ==========================================
+    // COMPARAR VALORES ENTEROS
+    // ==========================================
+
+    private function sameInteger(
+        mixed $actual,
+        mixed $expected,
+    ): bool {
+
+        foreach ([$actual, $expected] as $value) {
+            if (
+                (!is_int($value) && !is_string($value))
+                || !preg_match(
+                    '/\A[0-9]+\z/',
+                    (string) $value,
+                )
+            ) {
+                return false;
+            }
+        }
+
+        return ltrim((string) $actual, '0')
+            === ltrim((string) $expected, '0');
+    }
+
+    // ==========================================
+    // RESULTADO INCIERTO
+    // ==========================================
+
+    private function uncertainResult(
+        string $message
+    ): never {
+
+        throw new ConnectionException(
+            $message
+                . ' No se puede confirmar el resultado '
+                . 'de la autorización. Consulte el comprobante '
+                . 'antes de volver a enviarlo.',
+            ConnectionException::UNCERTAIN_RESULT,
+        );
     }
 
     // ==========================================
@@ -178,8 +379,9 @@ final readonly class VoucherAuthorization
                 || $data[$field] === null
                 || $data[$field] === ''
             ) {
-                throw new InvalidArgumentException(
-                    "El campo {$field} es obligatorio."
+                throw new ValidationException(
+                    "El campo {$field} es obligatorio.",
+                    ValidationException::REQUIRED_FIELD,
                 );
             }
         }
@@ -187,67 +389,80 @@ final readonly class VoucherAuthorization
         $this->validatePositiveInteger(
             $data,
             'PtoVta',
+            ValidationException::INVALID_POINT_OF_SALE,
         );
 
         $this->validatePositiveInteger(
             $data,
             'CbteTipo',
+            ValidationException::INVALID_VOUCHER_TYPE,
         );
 
         $this->validatePositiveInteger(
             $data,
             'DocTipo',
+            ValidationException::INVALID_DOCUMENT,
         );
 
         $this->validatePositiveInteger(
             $data,
             'CbteDesde',
+            ValidationException::INVALID_VOUCHER_NUMBER,
         );
 
         $this->validatePositiveInteger(
             $data,
             'CbteHasta',
+            ValidationException::INVALID_VOUCHER_NUMBER,
         );
 
         $this->validatePositiveInteger(
             $data,
             'CondicionIVAReceptorId',
+            ValidationException::INVALID_VAT,
         );
 
         if (
             (int) $data['CbteDesde']
             !== (int) $data['CbteHasta']
         ) {
-            throw new InvalidArgumentException(
-                'La solicitud debe contener un único comprobante.'
+            throw new ValidationException(
+                'La solicitud debe contener un único comprobante.',
+                ValidationException::INVALID_VOUCHER_NUMBER,
             );
         }
 
         if (
-            !in_array(
+            (!is_int($data['Concepto'])
+                && !is_string($data['Concepto']))
+            || !in_array(
                 (string) $data['Concepto'],
                 ['1', '2', '3'],
                 true,
             )
         ) {
-            throw new InvalidArgumentException(
-                'El concepto debe ser 1, 2 o 3.'
+            throw new ValidationException(
+                'El concepto debe ser 1, 2 o 3.',
+                ValidationException::INVALID_FIELD,
             );
         }
 
         if (
-            !preg_match(
-                '/^\d{1,11}$/D',
+            (!is_int($data['DocNro'])
+                && !is_string($data['DocNro']))
+            || !preg_match(
+                '/\A[0-9]{1,11}\z/',
                 (string) $data['DocNro'],
             )
         ) {
-            throw new InvalidArgumentException(
-                'El número de documento no es válido.'
+            throw new ValidationException(
+                'El número de documento no es válido.',
+                ValidationException::INVALID_DOCUMENT,
             );
         }
 
         $this->validateDate(
-            (string) $data['CbteFch'],
+            $data['CbteFch'],
             'CbteFch',
         );
 
@@ -258,19 +473,22 @@ final readonly class VoucherAuthorization
             || !is_finite((float) $data['MonCotiz'])
             || (float) $data['MonCotiz'] <= 0
         ) {
-            throw new InvalidArgumentException(
-                'La cotización debe ser mayor que cero.'
+            throw new ValidationException(
+                'La cotización debe ser mayor que cero.',
+                ValidationException::INVALID_EXCHANGE_RATE,
             );
         }
 
         if (
-            !preg_match(
-                '/^[A-Z0-9]{3}$/D',
-                (string) $data['MonId'],
+            !is_string($data['MonId'])
+            || !preg_match(
+                '/\A[A-Z0-9]{3}\z/',
+                $data['MonId'],
             )
         ) {
-            throw new InvalidArgumentException(
-                'El código de moneda no es válido.'
+            throw new ValidationException(
+                'El código de moneda no es válido.',
+                ValidationException::INVALID_CURRENCY,
             );
         }
 
@@ -284,9 +502,13 @@ final readonly class VoucherAuthorization
     private function validatePositiveInteger(
         array $data,
         string $field,
+        int $errorCode,
     ): void {
+
         if (
-            filter_var(
+            (!is_int($data[$field])
+                && !is_string($data[$field]))
+            || filter_var(
                 $data[$field],
                 FILTER_VALIDATE_INT,
                 [
@@ -296,8 +518,9 @@ final readonly class VoucherAuthorization
                 ],
             ) === false
         ) {
-            throw new InvalidArgumentException(
-                "El campo {$field} debe ser un entero positivo."
+            throw new ValidationException(
+                "El campo {$field} debe ser un entero positivo.",
+                $errorCode,
             );
         }
     }
@@ -325,8 +548,9 @@ final readonly class VoucherAuthorization
                 || !is_finite((float) $data[$field])
                 || (float) $data[$field] < 0
             ) {
-                throw new InvalidArgumentException(
-                    "El importe {$field} no es válido."
+                throw new ValidationException(
+                    "El importe {$field} no es válido.",
+                    ValidationException::INVALID_AMOUNT,
                 );
             }
 
@@ -347,10 +571,14 @@ final readonly class VoucherAuthorization
             2,
         );
 
-        if (abs($total - $calculated) > 0.00001) {
-            throw new InvalidArgumentException(
+        if (
+            !is_finite($calculated)
+            || abs($total - $calculated) > 0.00001
+        ) {
+            throw new ValidationException(
                 'El importe total no coincide con '
-                    . 'la suma de los importes parciales.'
+                    . 'la suma de los importes parciales.',
+                ValidationException::INVALID_AMOUNT,
             );
         }
     }
@@ -362,6 +590,7 @@ final readonly class VoucherAuthorization
     private function validateServiceDates(
         array $data,
     ): void {
+
         $concept = (int) $data['Concepto'];
 
         if ($concept === 1) {
@@ -376,25 +605,27 @@ final readonly class VoucherAuthorization
 
         foreach ($fields as $field) {
             if (empty($data[$field])) {
-                throw new InvalidArgumentException(
+                throw new ValidationException(
                     "El campo {$field} es obligatorio "
-                        . 'para comprobantes de servicios.'
+                        . 'para comprobantes de servicios.',
+                    ValidationException::REQUIRED_FIELD,
                 );
             }
 
             $this->validateDate(
-                (string) $data[$field],
+                $data[$field],
                 $field,
             );
         }
 
         if (
-            $data['FchServDesde']
-            > $data['FchServHasta']
+            (string) $data['FchServDesde']
+            > (string) $data['FchServHasta']
         ) {
-            throw new InvalidArgumentException(
+            throw new ValidationException(
                 'La fecha inicial del servicio no puede '
-                    . 'ser posterior a la fecha final.'
+                    . 'ser posterior a la fecha final.',
+                ValidationException::INVALID_DATE,
             );
         }
     }
@@ -404,21 +635,36 @@ final readonly class VoucherAuthorization
     // ==========================================
 
     private function validateDate(
-        string $value,
+        mixed $value,
         string $field,
     ): void {
+
         if (
-            !preg_match('/^\d{8}$/D', $value)
-            || !checkdate(
+            (!is_string($value) && !is_int($value))
+            || !$this->isValidDate((string) $value)
+        ) {
+            throw new ValidationException(
+                "El campo {$field} debe contener "
+                    . 'una fecha válida en formato YYYYMMDD.',
+                ValidationException::INVALID_DATE,
+            );
+        }
+    }
+
+    // ==========================================
+    // COMPROBAR FORMATO Y VALIDEZ DE FECHA
+    // ==========================================
+
+    private function isValidDate(string $value): bool
+    {
+        return preg_match(
+            '/\A[0-9]{8}\z/',
+            $value,
+        ) === 1
+            && checkdate(
                 (int) substr($value, 4, 2),
                 (int) substr($value, 6, 2),
                 (int) substr($value, 0, 4),
-            )
-        ) {
-            throw new InvalidArgumentException(
-                "El campo {$field} debe contener "
-                    . 'una fecha válida en formato YYYYMMDD.'
             );
-        }
     }
 }

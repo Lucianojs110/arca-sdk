@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Webso\Arca\Auth;
 
-use InvalidArgumentException;
 use Webso\Arca\Configuration\ArcaConfig;
 use Webso\Arca\Contracts\TicketStorageInterface;
+use Webso\Arca\Exceptions\AuthenticationException;
+use Webso\Arca\Exceptions\ValidationException;
 
 final readonly class TicketManager
 {
@@ -23,8 +24,9 @@ final readonly class TicketManager
         private int $expirationMargin = 60,
     ) {
         if ($this->expirationMargin < 0) {
-            throw new InvalidArgumentException(
-                'El margen de vencimiento no puede ser negativo.'
+            throw new ValidationException(
+                'El margen de vencimiento no puede ser negativo.',
+                ValidationException::INVALID_CONFIGURATION,
             );
         }
 
@@ -51,7 +53,9 @@ final readonly class TicketManager
 
         $key = $this->buildKey($service);
 
-        // Intentar recuperar un ticket vigente sin bloquear.
+        // ==========================================
+        // RECUPERAR TICKET SIN BLOQUEAR
+        // ==========================================
 
         $ticket = $this->storage->get($key);
 
@@ -59,7 +63,9 @@ final readonly class TicketManager
             return $ticket;
         }
 
-        // Obtener un bloqueo exclusivo antes de autenticar.
+        // ==========================================
+        // OBTENER BLOQUEO EXCLUSIVO
+        // ==========================================
 
         return $this->storage->synchronized(
             $key,
@@ -76,11 +82,26 @@ final readonly class TicketManager
                     return $ticket;
                 }
 
-                // Solicitar un nuevo ticket a WSAA.
+                // ==========================================
+                // SOLICITAR NUEVO TICKET A WSAA
+                // ==========================================
 
                 $ticket = $this->wsaa->login($service);
 
-                // Almacenar el ticket obtenido.
+                // ==========================================
+                // VALIDAR VENCIMIENTO
+                // ==========================================
+
+                if ($ticket->isExpired()) {
+                    throw new AuthenticationException(
+                        'WSAA devolvió un ticket de acceso vencido.',
+                        AuthenticationException::EXPIRED_ACCESS_TICKET,
+                    );
+                }
+
+                // ==========================================
+                // ALMACENAR TICKET OBTENIDO
+                // ==========================================
 
                 $this->storage->put($key, $ticket);
 
@@ -126,7 +147,7 @@ final readonly class TicketManager
     }
 
     // ==========================================
-    // NORMALIZAR SERVICIO
+    // NORMALIZAR Y VALIDAR SERVICIO
     // ==========================================
 
     private function normalizeService(string $service): string
@@ -134,8 +155,20 @@ final readonly class TicketManager
         $service = trim($service);
 
         if ($service === '') {
-            throw new InvalidArgumentException(
-                'Debe indicar el servicio de ARCA.'
+            throw new AuthenticationException(
+                'Debe indicar el servicio de ARCA.',
+                AuthenticationException::INVALID_SERVICE,
+            );
+        }
+
+        if (!preg_match(
+            '/\A[A-Za-z][A-Za-z0-9_-]{2,31}\z/',
+            $service
+        )) {
+            throw new AuthenticationException(
+                'El identificador del servicio web '
+                    . 'no tiene un formato válido.',
+                AuthenticationException::INVALID_SERVICE,
             );
         }
 

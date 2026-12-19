@@ -6,11 +6,11 @@ namespace Webso\Arca\Auth;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use InvalidArgumentException;
 use OpenSSLAsymmetricKey;
 use OpenSSLCertificate;
-use RuntimeException;
 use Webso\Arca\Configuration\ArcaConfig;
+use Webso\Arca\Exceptions\CertificateException;
+use Webso\Arca\Exceptions\ValidationException;
 
 final class CertificateManager
 {
@@ -52,15 +52,18 @@ final class CertificateManager
     ): OpenSSLCertificate {
 
         $contents = $this->readFile(
-            $path,
-            'certificado digital'
+            path: $path,
+            description: 'certificado digital',
+            notFoundCode: CertificateException::CERTIFICATE_NOT_FOUND,
+            readErrorCode: CertificateException::CERTIFICATE_READ_ERROR,
         );
 
         $certificate = @openssl_x509_read($contents);
 
         if ($certificate === false) {
-            throw new RuntimeException(
-                'No se pudo interpretar el certificado digital.'
+            throw new CertificateException(
+                'No se pudo interpretar el certificado digital.',
+                CertificateException::INVALID_CERTIFICATE,
             );
         }
 
@@ -76,8 +79,10 @@ final class CertificateManager
     ): OpenSSLAsymmetricKey {
 
         $contents = $this->readFile(
-            $config->privateKeyPath,
-            'clave privada'
+            path: $config->privateKeyPath,
+            description: 'clave privada',
+            notFoundCode: CertificateException::PRIVATE_KEY_NOT_FOUND,
+            readErrorCode: CertificateException::PRIVATE_KEY_READ_ERROR,
         );
 
         $privateKey = @openssl_pkey_get_private(
@@ -88,9 +93,10 @@ final class CertificateManager
         unset($contents);
 
         if ($privateKey === false) {
-            throw new RuntimeException(
+            throw new CertificateException(
                 'No se pudo cargar la clave privada. '
-                . 'Verificá el archivo y su contraseña.'
+                    . 'Verificá el archivo y su contraseña.',
+                CertificateException::INVALID_PRIVATE_KEY,
             );
         }
 
@@ -103,7 +109,9 @@ final class CertificateManager
 
     private function readFile(
         string $path,
-        string $description
+        string $description,
+        int $notFoundCode,
+        int $readErrorCode,
     ): string {
 
         $resolvedPath = realpath($path);
@@ -111,11 +119,18 @@ final class CertificateManager
         if (
             $resolvedPath === false
             || !is_file($resolvedPath)
-            || !is_readable($resolvedPath)
         ) {
-            throw new RuntimeException(
-                "No se encontró el archivo de {$description} "
-                . 'o no se tienen permisos de lectura.'
+            throw new CertificateException(
+                "No se encontró el archivo de {$description}.",
+                $notFoundCode,
+            );
+        }
+
+        if (!is_readable($resolvedPath)) {
+            throw new CertificateException(
+                "No se tienen permisos de lectura "
+                    . "sobre el archivo de {$description}.",
+                $readErrorCode,
             );
         }
 
@@ -125,9 +140,10 @@ final class CertificateManager
             $contents === false
             || trim($contents) === ''
         ) {
-            throw new RuntimeException(
+            throw new CertificateException(
                 "El archivo de {$description} está vacío "
-                . 'o no pudo leerse.'
+                    . 'o no pudo leerse.',
+                $readErrorCode,
             );
         }
 
@@ -144,9 +160,10 @@ final class CertificateManager
             $this->certificate,
             $this->privateKey
         )) {
-            throw new RuntimeException(
+            throw new CertificateException(
                 'La clave privada no corresponde '
-                . 'al certificado digital.'
+                    . 'al certificado digital.',
+                CertificateException::KEY_MISMATCH,
             );
         }
     }
@@ -162,9 +179,10 @@ final class CertificateManager
         );
 
         if ($information === false) {
-            throw new RuntimeException(
+            throw new CertificateException(
                 'No se pudo obtener la información '
-                . 'del certificado digital.'
+                    . 'del certificado digital.',
+                CertificateException::INVALID_CERTIFICATE,
             );
         }
 
@@ -174,9 +192,10 @@ final class CertificateManager
                 $information['validTo_time_t']
             )
         ) {
-            throw new RuntimeException(
+            throw new CertificateException(
                 'El certificado no contiene fechas '
-                . 'de validez reconocibles.'
+                    . 'de validez reconocibles.',
+                CertificateException::INVALID_CERTIFICATE,
             );
         }
 
@@ -194,9 +213,10 @@ final class CertificateManager
         );
 
         if ($fingerprint === false) {
-            throw new RuntimeException(
+            throw new CertificateException(
                 'No se pudo calcular la huella digital '
-                . 'del certificado.'
+                    . 'del certificado.',
+                CertificateException::INVALID_CERTIFICATE,
             );
         }
 
@@ -217,15 +237,17 @@ final class CertificateManager
         );
 
         if ($date < $this->validFrom) {
-            throw new RuntimeException(
+            throw new CertificateException(
                 'El certificado digital todavía '
-                . 'no se encuentra vigente.'
+                    . 'no se encuentra vigente.',
+                CertificateException::CERTIFICATE_NOT_YET_VALID,
             );
         }
 
         if ($date >= $this->validTo) {
-            throw new RuntimeException(
-                'El certificado digital se encuentra vencido.'
+            throw new CertificateException(
+                'El certificado digital se encuentra vencido.',
+                CertificateException::CERTIFICATE_EXPIRED,
             );
         }
     }
@@ -297,8 +319,9 @@ final class CertificateManager
     public function isExpiring(int $days = 30): bool
     {
         if ($days < 0) {
-            throw new InvalidArgumentException(
-                'La cantidad de días no puede ser negativa.'
+            throw new ValidationException(
+                'La cantidad de días no puede ser negativa.',
+                ValidationException::INVALID_FIELD,
             );
         }
 
@@ -339,7 +362,7 @@ final class CertificateManager
             'expired' => $this->isExpired(),
 
             'days_until_expiration' =>
-                $this->daysUntilExpiration(),
+            $this->daysUntilExpiration(),
 
             'expiring_soon' => $this->isExpiring(),
         ];

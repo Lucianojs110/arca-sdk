@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Webso\Arca\Auth;
 
 use DateTimeImmutable;
-use InvalidArgumentException;
 use SensitiveParameter;
+use Webso\Arca\Exceptions\AuthenticationException;
+use Webso\Arca\Exceptions\ValidationException;
 
 final readonly class AccessTicket
 {
@@ -22,50 +23,72 @@ final readonly class AccessTicket
         public DateTimeImmutable $expirationTime,
     ) {
         if (trim($this->token) === '') {
-            throw new InvalidArgumentException(
-                'El token de acceso no puede estar vacío.'
+            throw new AuthenticationException(
+                'El token de acceso no puede estar vacío.',
+                AuthenticationException::INVALID_ACCESS_TICKET,
             );
         }
 
         if (trim($this->sign) === '') {
-            throw new InvalidArgumentException(
-                'La firma de acceso no puede estar vacía.'
+            throw new AuthenticationException(
+                'La firma de acceso no puede estar vacía.',
+                AuthenticationException::INVALID_ACCESS_TICKET,
             );
         }
 
         if ($this->expirationTime <= $this->generationTime) {
-            throw new InvalidArgumentException(
+            throw new AuthenticationException(
                 'La fecha de vencimiento debe ser posterior '
-                    . 'a la fecha de generación.'
+                    . 'a la fecha de generación.',
+                AuthenticationException::INVALID_ACCESS_TICKET,
             );
         }
     }
+
+    // ==========================================
+    // TOKEN DE ACCESO
+    // ==========================================
 
     public function token(): string
     {
         return $this->token;
     }
 
+    // ==========================================
+    // FIRMA DE ACCESO
+    // ==========================================
+
     public function sign(): string
     {
         return $this->sign;
     }
 
+    // ==========================================
+    // VERIFICAR VENCIMIENTO
+    // ==========================================
+
     public function isExpired(
         ?DateTimeImmutable $now = null
     ): bool {
+
         $now ??= new DateTimeImmutable();
 
         return $now >= $this->expirationTime;
     }
 
+    // ==========================================
+    // VERIFICAR VIGENCIA
+    // ==========================================
+
     public function isValid(
         int $marginSeconds = 60,
         ?DateTimeImmutable $now = null
     ): bool {
+
         if ($marginSeconds < 0) {
-            throw new InvalidArgumentException(
-                'El margen de seguridad no puede ser negativo.'
+            throw new ValidationException(
+                'El margen de seguridad no puede ser negativo.',
+                ValidationException::INVALID_FIELD,
             );
         }
 
@@ -78,9 +101,14 @@ final readonly class AccessTicket
         return $this->remainingSeconds($now) > $marginSeconds;
     }
 
+    // ==========================================
+    // SEGUNDOS RESTANTES
+    // ==========================================
+
     public function remainingSeconds(
         ?DateTimeImmutable $now = null
     ): int {
+
         $now ??= new DateTimeImmutable();
 
         return max(
@@ -90,14 +118,25 @@ final readonly class AccessTicket
         );
     }
 
+    // ==========================================
+    // INFORMACIÓN DE DEPURACIÓN
+    // ==========================================
+
     public function __debugInfo(): array
     {
         return [
             'token' => '[REDACTED]',
+
             'sign' => '[REDACTED]',
-            'generationTime' => $this->generationTime->format(DATE_ATOM),
-            'expirationTime' => $this->expirationTime->format(DATE_ATOM),
+
+            'generationTime' =>
+            $this->generationTime->format(DATE_ATOM),
+
+            'expirationTime' =>
+            $this->expirationTime->format(DATE_ATOM),
+
             'expired' => $this->isExpired(),
+
             'remainingSeconds' => $this->remainingSeconds(),
         ];
     }

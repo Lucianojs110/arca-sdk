@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Webso\Arca\Configuration;
 
-use InvalidArgumentException;
 use SensitiveParameter;
+use Webso\Arca\Exceptions\ValidationException;
 
 final readonly class ArcaConfig
 {
@@ -43,8 +43,9 @@ final readonly class ArcaConfig
 
         foreach ($required as $key) {
             if (!isset($config[$key])) {
-                throw new InvalidArgumentException(
-                    "Falta el parámetro de configuración: {$key}."
+                throw new ValidationException(
+                    "Falta el parámetro de configuración: {$key}.",
+                    ValidationException::REQUIRED_FIELD,
                 );
             }
         }
@@ -53,8 +54,9 @@ final readonly class ArcaConfig
             !is_string($config['cuit'])
             && !is_int($config['cuit'])
         ) {
-            throw new InvalidArgumentException(
-                'El CUIT debe ser una cadena o un entero.'
+            throw new ValidationException(
+                'El CUIT debe ser una cadena o un entero.',
+                ValidationException::INVALID_DOCUMENT,
             );
         }
 
@@ -66,8 +68,9 @@ final readonly class ArcaConfig
             ] as $key
         ) {
             if (!is_string($config[$key])) {
-                throw new InvalidArgumentException(
-                    "El parámetro {$key} debe ser una cadena."
+                throw new ValidationException(
+                    "El parámetro {$key} debe ser una cadena.",
+                    ValidationException::INVALID_CONFIGURATION,
                 );
             }
         }
@@ -75,16 +78,18 @@ final readonly class ArcaConfig
         $production = $config['production'] ?? false;
 
         if (!is_bool($production)) {
-            throw new InvalidArgumentException(
-                'El parámetro production debe ser booleano.'
+            throw new ValidationException(
+                'El parámetro production debe ser booleano.',
+                ValidationException::INVALID_CONFIGURATION,
             );
         }
 
         $password = $config['private_key_password'] ?? null;
 
         if ($password !== null && !is_string($password)) {
-            throw new InvalidArgumentException(
-                'La contraseña de la clave privada debe ser una cadena.'
+            throw new ValidationException(
+                'La contraseña de la clave privada debe ser una cadena.',
+                ValidationException::INVALID_CONFIGURATION,
             );
         }
 
@@ -111,8 +116,9 @@ final readonly class ArcaConfig
         }
 
         if (!preg_match('/\A[0-9]{11}\z/', $cuit)) {
-            throw new InvalidArgumentException(
-                'El CUIT debe contener 11 dígitos.'
+            throw new ValidationException(
+                'El CUIT debe contener 11 dígitos.',
+                ValidationException::INVALID_DOCUMENT,
             );
         }
 
@@ -126,14 +132,16 @@ final readonly class ArcaConfig
     private function validate(): void
     {
         if (trim($this->certificatePath) === '') {
-            throw new InvalidArgumentException(
-                'Debe indicar la ruta del certificado digital.'
+            throw new ValidationException(
+                'Debe indicar la ruta del certificado digital.',
+                ValidationException::REQUIRED_FIELD,
             );
         }
 
         if (trim($this->privateKeyPath) === '') {
-            throw new InvalidArgumentException(
-                'Debe indicar la ruta de la clave privada.'
+            throw new ValidationException(
+                'Debe indicar la ruta de la clave privada.',
+                ValidationException::REQUIRED_FIELD,
             );
         }
 
@@ -141,8 +149,9 @@ final readonly class ArcaConfig
             $this->storagePath !== null
             && trim($this->storagePath) === ''
         ) {
-            throw new InvalidArgumentException(
-                'La ruta de almacenamiento no puede estar vacía.'
+            throw new ValidationException(
+                'La ruta de almacenamiento no puede estar vacía.',
+                ValidationException::INVALID_CONFIGURATION,
             );
         }
     }
@@ -184,8 +193,9 @@ final readonly class ArcaConfig
     public function storageDirectory(): string
     {
         if ($this->storagePath === null) {
-            throw new InvalidArgumentException(
-                'Debe configurar el directorio de almacenamiento.'
+            throw new ValidationException(
+                'Debe configurar el directorio de almacenamiento.',
+                ValidationException::INVALID_CONFIGURATION,
             );
         }
 
@@ -253,10 +263,15 @@ final readonly class ArcaConfig
     {
         return [
             'cuit' => $this->cuit,
+
             'environment' => $this->environment(),
+
             'certificatePath' => $this->certificatePath,
+
             'privateKeyPath' => $this->privateKeyPath,
+
             'privateKeyPassword' => '[REDACTED]',
+
             'storagePath' => $this->storagePath,
         ];
     }

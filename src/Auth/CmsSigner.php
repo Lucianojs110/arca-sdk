@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Webso\Arca\Auth;
 
-use InvalidArgumentException;
-use RuntimeException;
+use Webso\Arca\Exceptions\AuthenticationException;
+use Webso\Arca\Exceptions\ValidationException;
 
 final readonly class CmsSigner
 {
@@ -20,8 +20,9 @@ final readonly class CmsSigner
     public function sign(string $xml): string
     {
         if (trim($xml) === '') {
-            throw new InvalidArgumentException(
-                'El documento XML no puede estar vacío.'
+            throw new ValidationException(
+                'El documento XML no puede estar vacío.',
+                ValidationException::REQUIRED_FIELD,
             );
         }
 
@@ -73,9 +74,10 @@ final readonly class CmsSigner
             );
 
             if (!$signed) {
-                throw new RuntimeException(
+                throw new AuthenticationException(
                     'No se pudo firmar digitalmente '
-                        . 'la solicitud de acceso.'
+                        . 'la solicitud de acceso.',
+                    AuthenticationException::CMS_SIGNING_FAILED,
                 );
             }
 
@@ -116,9 +118,10 @@ final readonly class CmsSigner
         );
 
         if ($path === false) {
-            throw new RuntimeException(
+            throw new AuthenticationException(
                 'No se pudo crear un archivo temporal '
-                    . 'para la firma digital.'
+                    . 'para la firma digital.',
+                AuthenticationException::CMS_SIGNING_FAILED,
             );
         }
 
@@ -144,9 +147,10 @@ final readonly class CmsSigner
             $written === false
             || $written !== strlen($contents)
         ) {
-            throw new RuntimeException(
+            throw new AuthenticationException(
                 'No se pudo almacenar temporalmente '
-                    . 'la solicitud XML.'
+                    . 'la solicitud XML.',
+                AuthenticationException::CMS_SIGNING_FAILED,
             );
         }
     }
@@ -163,8 +167,9 @@ final readonly class CmsSigner
             $contents === false
             || $contents === ''
         ) {
-            throw new RuntimeException(
-                'No se pudo recuperar el mensaje CMS firmado.'
+            throw new AuthenticationException(
+                'No se pudo recuperar el mensaje CMS firmado.',
+                AuthenticationException::CMS_SIGNING_FAILED,
             );
         }
 

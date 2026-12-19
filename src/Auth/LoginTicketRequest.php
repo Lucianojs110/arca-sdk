@@ -7,8 +7,7 @@ namespace Webso\Arca\Auth;
 use DateTimeImmutable;
 use DateTimeZone;
 use DOMDocument;
-use InvalidArgumentException;
-use RuntimeException;
+use Webso\Arca\Exceptions\AuthenticationException;
 
 final class LoginTicketRequest
 {
@@ -129,9 +128,10 @@ final class LoginTicketRequest
         $xml = $document->saveXML();
 
         if ($xml === false) {
-            throw new RuntimeException(
+            throw new AuthenticationException(
                 'No se pudo generar la solicitud '
-                    . 'de acceso a WSAA.'
+                    . 'de acceso a WSAA.',
+                AuthenticationException::TRA_GENERATION_FAILED,
             );
         }
 
@@ -144,7 +144,16 @@ final class LoginTicketRequest
 
     private function generateUniqueId(): int
     {
-        return random_int(1, 2147483647);
+        try {
+            return random_int(1, 2147483647);
+        } catch (\Random\RandomException $e) {
+            throw new AuthenticationException(
+                'No se pudo generar el identificador '
+                    . 'de la solicitud de acceso.',
+                AuthenticationException::TRA_GENERATION_FAILED,
+                $e,
+            );
+        }
     }
 
     // ==========================================
@@ -159,9 +168,10 @@ final class LoginTicketRequest
             '/\A[A-Za-z][A-Za-z0-9_-]{2,31}\z/',
             $service
         )) {
-            throw new InvalidArgumentException(
+            throw new AuthenticationException(
                 'El identificador del servicio web '
-                    . 'no tiene un formato válido.'
+                    . 'no tiene un formato válido.',
+                AuthenticationException::INVALID_SERVICE,
             );
         }
     }
