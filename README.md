@@ -387,6 +387,17 @@ El proyecto utiliza una arquitectura propia, orientada a
 la simplicidad, la seguridad, la extensibilidad y la
 compatibilidad con PHP moderno.
 
+## Autor y contacto
+
+Desarrollado y mantenido por **Luciano — Webso**.
+
+- **Email:** [lucianojs110@gmail.com](mailto:lucianojs110@gmail.com)
+- **Teléfono:** 345441604
+- **GitHub:** [Lucianojs110](https://github.com/Lucianojs110)
+
+Para consultas técnicas, integraciones comerciales,
+soporte y propuestas de colaboración, no dudes en contactarme.
+
 ## Licencia
 
 Webso ARCA SDK se distribuye bajo la licencia MIT.
@@ -416,6 +427,9 @@ de código abierto contribuye al crecimiento de la comunidad
 tecnológica.
 
 ---
+
+
+
 
 **Webso ARCA SDK**
 
