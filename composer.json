@@ -3,6 +3,7 @@
     "description": "SDK PHP para la integración con los servicios web de ARCA (Argentina).",
     "type": "library",
     "license": "MIT",
+    "homepage": "https://webso.online/arca-sdk-docs",
     "keywords": [
         "arca",
         "afip",
@@ -16,9 +17,13 @@
     "authors": [
         {
             "name": "Webso",
+            "homepage": "https://webso.online",
             "role": "Developer"
         }
     ],
+    "support": {
+        "docs": "https://webso.online/arca-sdk-docs"
+    },
     "require": {
         "php": "^8.2",
         "ext-dom": "*",
