@@ -27,11 +27,21 @@ final readonly class ServiceEndpoints
     'https://servicios1.afip.gov.ar/wsfev1/service.asmx';
 
     // ==========================================
+    // PADRÓN - CONSTANCIA DE INSCRIPCIÓN
+    // ==========================================
+
+    private const PADRON_HOMOLOGATION =
+    'https://awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA5';
+
+    private const PADRON_PRODUCTION =
+    'https://aws.afip.gov.ar/sr-padron/webservices/personaServiceA5';
+
+    // ==========================================
     // CONSTRUCTOR
     // ==========================================
 
     public function __construct(
-        private ArcaConfig $config
+        private ArcaConfig $config,
     ) {}
 
     // ==========================================
@@ -64,5 +74,21 @@ final readonly class ServiceEndpoints
     public function wsfeWsdl(): string
     {
         return $this->wsfe() . '?WSDL';
+    }
+
+    // ==========================================
+    // PADRÓN - CONSTANCIA DE INSCRIPCIÓN
+    // ==========================================
+
+    public function padron(): string
+    {
+        return $this->config->isProduction()
+            ? self::PADRON_PRODUCTION
+            : self::PADRON_HOMOLOGATION;
+    }
+
+    public function padronWsdl(): string
+    {
+        return $this->padron() . '?WSDL';
     }
 }

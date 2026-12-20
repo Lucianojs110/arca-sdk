@@ -21,4 +21,6 @@ final class AuthenticationException extends ArcaException
     public const EXPIRED_ACCESS_TICKET = 2007;
 
     public const SERVICE_NOT_AUTHORIZED = 2008;
+
+    public const ALREADY_AUTHENTICATED = 2009;
 }

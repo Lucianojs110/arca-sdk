@@ -11,6 +11,7 @@ use Webso\Arca\Auth\TicketManager;
 use Webso\Arca\Billing\WsfeClient;
 use Webso\Arca\Configuration\ArcaConfig;
 use Webso\Arca\Contracts\TicketStorageInterface;
+use Webso\Arca\Padron\PadronClient;
 
 final class Arca
 {
@@ -23,6 +24,12 @@ final class Arca
     private ?CertificateManager $certificateManager = null;
 
     private ?WsfeClient $wsfeClient = null;
+
+    private ?PadronClient $padronClient = null;
+
+    // ==========================================
+    // CONSTRUCTOR
+    // ==========================================
 
     public function __construct(
         #[SensitiveParameter]
@@ -80,7 +87,9 @@ final class Arca
     public function certificates(): CertificateManager
     {
         return $this->certificateManager ??=
-            new CertificateManager($this->config);
+            new CertificateManager(
+                $this->config,
+            );
     }
 
     // ==========================================
@@ -101,18 +110,25 @@ final class Arca
     // ==========================================
 
     public function getAccessTicket(
-        string $service
+        string $service,
     ): AccessTicket {
-        return $this->tickets()->getTicket($service);
+
+        return $this->tickets()->getTicket(
+            $service,
+        );
     }
 
     // ==========================================
     // COMPROBAR TICKET VIGENTE
     // ==========================================
 
-    public function hasValidTicket(string $service): bool
-    {
-        return $this->tickets()->hasValidTicket($service);
+    public function hasValidTicket(
+        string $service,
+    ): bool {
+
+        return $this->tickets()->hasValidTicket(
+            $service,
+        );
     }
 
     // ==========================================
@@ -123,6 +139,19 @@ final class Arca
     {
         return $this->wsfeClient ??=
             new WsfeClient(
+                config: $this->config,
+                ticketManager: $this->tickets(),
+            );
+    }
+
+    // ==========================================
+    // PADRÓN - CONSTANCIA DE INSCRIPCIÓN
+    // ==========================================
+
+    public function padron(): PadronClient
+    {
+        return $this->padronClient ??=
+            new PadronClient(
                 config: $this->config,
                 ticketManager: $this->tickets(),
             );

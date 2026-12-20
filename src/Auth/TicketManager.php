@@ -7,6 +7,7 @@ namespace Webso\Arca\Auth;
 use Webso\Arca\Configuration\ArcaConfig;
 use Webso\Arca\Contracts\TicketStorageInterface;
 use Webso\Arca\Exceptions\AuthenticationException;
+use Webso\Arca\Exceptions\ConnectionException;
 use Webso\Arca\Exceptions\ValidationException;
 
 final readonly class TicketManager
@@ -21,7 +22,7 @@ final readonly class TicketManager
         private ArcaConfig $config,
         ?TicketStorageInterface $storage = null,
         ?WsaaClient $wsaa = null,
-        private int $expirationMargin = 60,
+        private int $expirationMargin = 0,
     ) {
         if ($this->expirationMargin < 0) {
             throw new ValidationException(
@@ -31,15 +32,15 @@ final readonly class TicketManager
         }
 
         $this->storage = $storage ?? new FileTicketStorage(
-            $this->config->ticketsDirectory()
+            $this->config->ticketsDirectory(),
         );
 
         $this->wsaa = $wsaa ?? new WsaaClient(
-            $this->config
+            $this->config,
         );
 
         $this->certificateManager = new CertificateManager(
-            $this->config
+            $this->config,
         );
     }
 
@@ -71,42 +72,52 @@ final readonly class TicketManager
             $key,
             function () use ($key, $service): AccessTicket {
 
-                // Comprobar nuevamente el almacenamiento.
-                //
-                // Otro proceso podría haber generado un ticket
-                // mientras esperábamos obtener el bloqueo.
+                // Otro proceso podría haber renovado el
+                // ticket mientras esperábamos el bloqueo.
 
-                $ticket = $this->storage->get($key);
+                $cachedTicket = $this->storage->get($key);
 
-                if ($this->isUsable($ticket)) {
-                    return $ticket;
+                if ($this->isUsable($cachedTicket)) {
+                    return $cachedTicket;
                 }
 
                 // ==========================================
-                // SOLICITAR NUEVO TICKET A WSAA
+                // SOLICITAR O RENOVAR TICKET
                 // ==========================================
 
-                $ticket = $this->wsaa->login($service);
+                try {
+                    $newTicket = $this->wsaa->login($service);
 
-                // ==========================================
-                // VALIDAR VENCIMIENTO
-                // ==========================================
+                    $this->validateNewTicket($newTicket);
+                } catch (
+                    AuthenticationException
+                    | ConnectionException $exception
+                ) {
+                    // ==========================================
+                    // CONSERVAR TICKET ANTERIOR
+                    // ==========================================
 
-                if ($ticket->isExpired()) {
-                    throw new AuthenticationException(
-                        'WSAA devolvió un ticket de acceso vencido.',
-                        AuthenticationException::EXPIRED_ACCESS_TICKET,
-                    );
+                    if (
+                        $this->canUseFallback($exception)
+                        && $this->isCurrentlyValid($cachedTicket)
+                    ) {
+                        return $cachedTicket;
+                    }
+
+                    throw $exception;
                 }
 
                 // ==========================================
-                // ALMACENAR TICKET OBTENIDO
+                // ALMACENAR NUEVO TICKET
                 // ==========================================
 
-                $this->storage->put($key, $ticket);
+                $this->storage->put(
+                    $key,
+                    $newTicket,
+                );
 
-                return $ticket;
-            }
+                return $newTicket;
+            },
         );
     }
 
@@ -115,13 +126,13 @@ final readonly class TicketManager
     // ==========================================
 
     public function getCachedTicket(
-        string $service
+        string $service,
     ): ?AccessTicket {
 
         $service = $this->normalizeService($service);
 
         return $this->storage->get(
-            $this->buildKey($service)
+            $this->buildKey($service),
         );
     }
 
@@ -131,19 +142,84 @@ final readonly class TicketManager
 
     public function hasValidTicket(string $service): bool
     {
-        return $this->isUsable(
-            $this->getCachedTicket($service)
+        return $this->isCurrentlyValid(
+            $this->getCachedTicket($service),
         );
     }
 
     // ==========================================
-    // VALIDAR VIGENCIA
+    // COMPROBAR SI NECESITA RENOVACIÓN
+    // ==========================================
+
+    public function needsRenewal(string $service): bool
+    {
+        return !$this->isUsable(
+            $this->getCachedTicket($service),
+        );
+    }
+
+    // ==========================================
+    // VALIDAR VIGENCIA CON MARGEN
     // ==========================================
 
     private function isUsable(?AccessTicket $ticket): bool
     {
         return $ticket !== null
-            && $ticket->isValid($this->expirationMargin);
+            && $ticket->isValid(
+                $this->expirationMargin,
+            );
+    }
+
+    // ==========================================
+    // VALIDAR VIGENCIA REAL
+    // ==========================================
+
+    private function isCurrentlyValid(
+        ?AccessTicket $ticket,
+    ): bool {
+
+        return $ticket !== null
+            && $ticket->isValid(0);
+    }
+
+    // ==========================================
+    // VALIDAR NUEVO TICKET
+    // ==========================================
+
+    private function validateNewTicket(
+        AccessTicket $ticket,
+    ): void {
+
+        if ($ticket->isExpired()) {
+            throw new AuthenticationException(
+                'WSAA devolvió un ticket de acceso vencido.',
+                AuthenticationException::EXPIRED_ACCESS_TICKET,
+            );
+        }
+
+        if (!$ticket->isValid(0)) {
+            throw new AuthenticationException(
+                'WSAA devolvió un ticket que todavía no está vigente.',
+                AuthenticationException::INVALID_ACCESS_TICKET,
+            );
+        }
+    }
+
+    // ==========================================
+    // COMPROBAR SI SE PERMITE USAR EL TICKET
+    // ANTERIOR ANTE UN ERROR DE RENOVACIÓN
+    // ==========================================
+
+    private function canUseFallback(
+        AuthenticationException|ConnectionException $exception,
+    ): bool {
+
+        if ($exception instanceof ConnectionException) {
+            return true;
+        }
+
+        return $exception->getCode()
+            === AuthenticationException::ALREADY_AUTHENTICATED;
     }
 
     // ==========================================
@@ -163,7 +239,7 @@ final readonly class TicketManager
 
         if (!preg_match(
             '/\A[A-Za-z][A-Za-z0-9_-]{2,31}\z/',
-            $service
+            $service,
         )) {
             throw new AuthenticationException(
                 'El identificador del servicio web '
@@ -190,7 +266,7 @@ final readonly class TicketManager
                 $this->config->environment(),
                 $service,
                 $fingerprint,
-            ])
+            ]),
         );
     }
 }

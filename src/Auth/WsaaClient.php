@@ -110,7 +110,7 @@ final readonly class WsaaClient
     // ==========================================
 
     private function handleSoapFault(
-        SoapFault $exception
+        SoapFault $exception,
     ): never {
 
         $faultCode = (string) (
@@ -143,13 +143,35 @@ final readonly class WsaaClient
         }
 
         // ==========================================
+        // TICKET DE ACCESO YA EXISTENTE
+        // ==========================================
+
+        if (
+            str_contains(
+                $normalizedCode,
+                'coe.alreadyauthenticated',
+            )
+        ) {
+            throw new AuthenticationException(
+                sprintf(
+                    'WSAA informa que ya existe un ticket de acceso vigente. '
+                        . 'Código WSAA: %s. %s',
+                    $faultCode,
+                    $faultMessage,
+                ),
+                AuthenticationException::ALREADY_AUTHENTICATED,
+                $exception,
+            );
+        }
+
+        // ==========================================
         // SERVICIO NO AUTORIZADO
         // ==========================================
 
         if (
             str_contains(
                 $normalizedCode,
-                'coe.notauthorized'
+                'coe.notauthorized',
             )
         ) {
             throw new AuthenticationException(
@@ -179,7 +201,6 @@ final readonly class WsaaClient
             $exception,
         );
     }
-
     // ==========================================
     // PROCESAR RESPUESTA XML
     // ==========================================
