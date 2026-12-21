@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Webso\Arca\Auth;
 
+use DateInterval;
 use DateTimeImmutable;
 use SensitiveParameter;
 use Webso\Arca\Exceptions\AuthenticationException;
@@ -11,6 +12,8 @@ use Webso\Arca\Exceptions\ValidationException;
 
 final readonly class AccessTicket
 {
+    private const CLOCK_SKEW_SECONDS = 60;
+
     public function __construct(
         #[SensitiveParameter]
         private string $token,
@@ -94,7 +97,17 @@ final readonly class AccessTicket
 
         $now ??= new DateTimeImmutable();
 
-        if ($now < $this->generationTime) {
+        if ($this->isExpired($now)) {
+            return false;
+        }
+
+        // Tolerancia para pequeños desfases entre
+        // el reloj local y el servidor de WSAA.
+        $allowedGenerationTime = $now->add(
+            new DateInterval('PT' . self::CLOCK_SKEW_SECONDS . 'S')
+        );
+
+        if ($allowedGenerationTime < $this->generationTime) {
             return false;
         }
 

@@ -190,8 +190,18 @@ final class AccessTicketTest extends TestCase
     public static function validityProvider(): array
     {
         return [
-            'before generation' => [
+            'within clock skew' => [
                 '2026-01-01T09:59:59+00:00',
+                60,
+                true,
+            ],
+            'exact clock skew limit' => [
+                '2026-01-01T09:59:00+00:00',
+                60,
+                true,
+            ],
+            'outside clock skew limit' => [
+                '2026-01-01T09:58:59+00:00',
                 60,
                 false,
             ],
