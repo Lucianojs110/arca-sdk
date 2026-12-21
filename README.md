@@ -1,12 +1,12 @@
-
 # Webso ARCA SDK
 
 SDK de código abierto para integrar aplicaciones PHP con los servicios web de ARCA (Agencia de Recaudación y Control Aduanero) de Argentina, anteriormente AFIP.
 
 ![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4?logo=php&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![Packagist Version](https://img.shields.io/packagist/v/webso/arca-sdk)
-![Packagist Downloads](https://img.shields.io/packagist/dt/webso/arca-sdk)
+[![Tests](https://github.com/Lucianojs110/arca-sdk/actions/workflows/tests.yml/badge.svg)](https://github.com/Lucianojs110/arca-sdk/actions/workflows/tests.yml)
+[![Packagist Version](https://img.shields.io/packagist/v/webso-online/arca-sdk)](https://packagist.org/packages/webso-online/arca-sdk)
+[![Packagist Downloads](https://img.shields.io/packagist/dt/webso-online/arca-sdk)](https://packagist.org/packages/webso-online/arca-sdk)
 
 Desarrollado y mantenido por **Webso**.
 
@@ -28,6 +28,7 @@ Una librería moderna, gratuita e independiente de frameworks, diseñada para de
 - Compatible con PHP nativo y Laravel.
 - Configuración para múltiples contribuyentes.
 - Entornos de homologación y producción.
+- Pruebas unitarias automatizadas.
 - Documentación en español.
 
 ## Instalación
@@ -35,7 +36,7 @@ Una librería moderna, gratuita e independiente de frameworks, diseñada para de
 Mediante Composer:
 
 ```bash
-composer require webso/arca-sdk
+composer require webso-online/arca-sdk
 ```
 
 ## Requisitos
@@ -53,7 +54,7 @@ composer require webso/arca-sdk
 
 La documentación oficial del proyecto está disponible en:
 
-**[https://webso.online/arca-sdk-docs](https://webso.online/arca-sdk-docs)**
+**[https://webso.online/arca-sdk-docs/](https://webso.online/arca-sdk-docs/)**
 
 Incluye:
 
@@ -114,6 +115,15 @@ Ejecutar las pruebas automatizadas:
 ```bash
 composer test
 ```
+
+El proyecto utiliza PHPUnit y GitHub Actions para ejecutar automáticamente las pruebas en las siguientes versiones de PHP:
+
+- PHP 8.2.
+- PHP 8.3.
+- PHP 8.4.
+- PHP 8.5.
+
+Las pruebas unitarias no requieren certificados reales ni conexiones con los servicios de ARCA.
 
 ## Versionado
 

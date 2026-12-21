@@ -1,5 +1,5 @@
 {
-    "name": "webso/arca-sdk",
+    "name": "webso-online/arca-sdk",
     "description": "SDK PHP para la integración con los servicios web de ARCA (Argentina).",
     "type": "library",
     "license": "MIT",
