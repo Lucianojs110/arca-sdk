@@ -7,7 +7,7 @@ namespace Webso\Arca\Billing;
 use Webso\Arca\Auth\TicketManager;
 use Webso\Arca\Configuration\ArcaConfig;
 use Webso\Arca\Exceptions\WebServiceException;
-use Webso\Arca\Transport\SoapClientFactory;
+use Webso\Arca\Contracts\SoapClientFactoryInterface;
 
 final class WsfeClient
 {
@@ -30,7 +30,7 @@ final class WsfeClient
     public function __construct(
         ArcaConfig $config,
         TicketManager $ticketManager,
-        ?SoapClientFactory $soapFactory = null,
+        ?SoapClientFactoryInterface $soapFactory = null,
     ) {
         $this->config = $config;
 

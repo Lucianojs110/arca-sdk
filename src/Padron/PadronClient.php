@@ -8,7 +8,7 @@ use Webso\Arca\Auth\TicketManager;
 use Webso\Arca\Configuration\ArcaConfig;
 use Webso\Arca\Exceptions\ValidationException;
 use Webso\Arca\Exceptions\WebServiceException;
-use Webso\Arca\Transport\SoapClientFactory;
+use Webso\Arca\Contracts\SoapClientFactoryInterface;
 
 final class PadronClient
 {
@@ -25,7 +25,7 @@ final class PadronClient
     public function __construct(
         ArcaConfig $config,
         TicketManager $ticketManager,
-        ?SoapClientFactory $soapFactory = null,
+        ?SoapClientFactoryInterface $soapFactory = null,
     ) {
         $this->connection = new PadronConnection(
             config: $config,

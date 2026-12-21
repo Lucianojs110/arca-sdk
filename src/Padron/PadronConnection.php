@@ -13,6 +13,7 @@ use Webso\Arca\Configuration\ServiceEndpoints;
 use Webso\Arca\Exceptions\ConnectionException;
 use Webso\Arca\Exceptions\WebServiceException;
 use Webso\Arca\Transport\SoapClientFactory;
+use Webso\Arca\Contracts\SoapClientFactoryInterface;
 
 final class PadronConnection
 {
@@ -22,7 +23,7 @@ final class PadronConnection
 
     private readonly TicketManager $ticketManager;
 
-    private readonly SoapClientFactory $soapFactory;
+    private readonly SoapClientFactoryInterface $soapFactory;
 
     private readonly ServiceEndpoints $endpoints;
 
@@ -35,7 +36,7 @@ final class PadronConnection
     public function __construct(
         ArcaConfig $config,
         TicketManager $ticketManager,
-        ?SoapClientFactory $soapFactory = null,
+        ?SoapClientFactoryInterface $soapFactory = null,
     ) {
         $this->config = $config;
 

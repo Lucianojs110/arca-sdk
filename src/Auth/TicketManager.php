@@ -9,10 +9,11 @@ use Webso\Arca\Contracts\TicketStorageInterface;
 use Webso\Arca\Exceptions\AuthenticationException;
 use Webso\Arca\Exceptions\ConnectionException;
 use Webso\Arca\Exceptions\ValidationException;
+use Webso\Arca\Contracts\WsaaClientInterface;
 
 final readonly class TicketManager
 {
-    private WsaaClient $wsaa;
+    private WsaaClientInterface $wsaa;
 
     private TicketStorageInterface $storage;
 
@@ -21,7 +22,7 @@ final readonly class TicketManager
     public function __construct(
         private ArcaConfig $config,
         ?TicketStorageInterface $storage = null,
-        ?WsaaClient $wsaa = null,
+        ?WsaaClientInterface $wsaa = null,
         private int $expirationMargin = 0,
     ) {
         if ($this->expirationMargin < 0) {

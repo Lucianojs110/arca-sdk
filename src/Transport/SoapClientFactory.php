@@ -8,8 +8,9 @@ use SoapClient;
 use SoapFault;
 use Webso\Arca\Exceptions\ConnectionException;
 use Webso\Arca\Exceptions\ValidationException;
+use Webso\Arca\Contracts\SoapClientFactoryInterface;
 
-final readonly class SoapClientFactory
+final readonly class SoapClientFactory implements SoapClientFactoryInterface
 {
     public function __construct(
         private int $connectionTimeout = 15,

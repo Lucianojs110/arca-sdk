@@ -87,7 +87,7 @@ final class CertificateManager
 
         $privateKey = @openssl_pkey_get_private(
             $contents,
-            $config->privateKeyPassword()
+            $config->privateKeyPassword() ?? ''
         );
 
         unset($contents);

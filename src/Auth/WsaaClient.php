@@ -13,12 +13,14 @@ use Webso\Arca\Configuration\ServiceEndpoints;
 use Webso\Arca\Exceptions\AuthenticationException;
 use Webso\Arca\Exceptions\ConnectionException;
 use Webso\Arca\Transport\SoapClientFactory;
+use Webso\Arca\Contracts\WsaaClientInterface;
+use Webso\Arca\Contracts\SoapClientFactoryInterface;
 
-final readonly class WsaaClient
+final readonly class WsaaClient implements WsaaClientInterface
 {
     private ServiceEndpoints $endpoints;
 
-    private SoapClientFactory $soapFactory;
+    private SoapClientFactoryInterface $soapFactory;
 
     private LoginTicketRequest $ticketRequest;
 
@@ -26,7 +28,7 @@ final readonly class WsaaClient
 
     public function __construct(
         ArcaConfig $config,
-        ?SoapClientFactory $soapFactory = null,
+        ?SoapClientFactoryInterface $soapFactory = null,
     ) {
         $this->endpoints = new ServiceEndpoints($config);
 
